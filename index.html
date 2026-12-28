@@ -294,7 +294,28 @@
   // A correct prediction earns 10 on top of the tricks taken.
   const points = (taken, prediction) => taken === prediction ? taken + 10 : taken;
 
-  function renderScores() {
+  // Set the small number of a cell. With fly, a number that appears in the top
+  // right corner gets there from the middle of the cell, where it stood as
+  // the prediction, shrinking on the way.
+  function setCorner(cell, text, fly = false) {
+    const { corner, entry, input } = cell;
+    const appears = fly && corner.textContent === '' && String(text) !== '';
+    corner.textContent = text;
+    if (!appears || changingPredictions || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const from = entry.getBoundingClientRect();
+    const to = corner.getBoundingClientRect();
+    if (!to.width) return; // a row that is not shown
+    const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+    const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+    const scale = parseFloat(getComputedStyle(input).fontSize) / parseFloat(getComputedStyle(corner).fontSize);
+    corner.animate([
+      { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, color: 'CanvasText' },
+      { transform: 'none' },
+    ], { duration: 350, easing: 'ease-in-out' });
+  }
+
+  // With fly, predictions that give way to tricks fly to their corner.
+  function renderScores(fly = false) {
     const totals = currentGame.names.map(() => 0);
     cells.forEach((row, round) => {
       const predictions = currentGame.predictions[round];
@@ -309,7 +330,7 @@
         // it moves to the corner. The pencil turns the two around.
         const [main, small] = changingPredictions ? [prediction, taken] : [taken ?? prediction, prediction];
         cell.input.value = main ?? '';
-        cell.corner.textContent = entered(taken) ? small : '';
+        setCorner(cell, entered(taken) ? small : '', fly);
         // Tricks that follow from the other players cannot be entered.
         cell.locked = !changingPredictions && derived.includes(player);
         // A cell that takes tricks answers to taps and holds (see startPress),
@@ -354,7 +375,7 @@
     editing = { cell, round, player, mode, fresh: true };
     cell.input.value = currentGame[mode][round][player] ?? '';
     // With the pencil on, the corner already shows the tricks and keeps them.
-    if (!changingPredictions) cell.corner.textContent = mode === 'tricks' ? currentGame.predictions[round][player] : '';
+    if (!changingPredictions) setCorner(cell, mode === 'tricks' ? currentGame.predictions[round][player] : '', true);
     cell.input.setSelectionRange(0, cell.input.value.length);
   }
 
@@ -407,7 +428,7 @@
       try { saveCurrentGame(); } catch { /* leaving the game reports storage problems */ }
     }
     editing = null;
-    renderScores();
+    renderScores(true);
   }
 
   // Enter moves on to the next player still missing a number, going round the table.
@@ -498,7 +519,7 @@
     tricks[player] = prediction;
     try { saveCurrentGame(); } catch { /* leaving the game reports storage problems */ }
     showHint('');
-    renderScores();
+    renderScores(true);
   }
 
   function createCell(round, player) {
