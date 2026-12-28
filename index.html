@@ -30,10 +30,12 @@
   /* Prediction, later the tricks taken: one or two digits, so kept narrow. */
   td.entry { position: relative; width: 1.75rem; min-width: 1.75rem; padding: 0; }
   td.entry input { box-sizing: border-box; width: 100%; padding: 0.5rem 0; border: 0; background: none; color: inherit; text-align: center; outline-offset: -2px; }
-  td.entry input[readonly] { pointer-events: none; }
-  /* Cells are tapped and held, which must not select text or open a menu. */
+  /* Cells are tapped and held, which must not select text or open a menu: an
+     iPhone that starts selecting takes the touch away, and the hold with it.
+     So a number can only be selected once its cell is open for typing. */
   td.score, td.entry { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   td.entry input { -webkit-user-select: text; user-select: text; }
+  td.entry input[readonly] { pointer-events: none; -webkit-user-select: none; user-select: none; }
   td.entry.held { outline: 2px solid; outline-offset: -2px; } /* held long enough: let go to type */
   /* The prediction, once the tricks have taken its place. */
   .corner { position: absolute; top: 0; right: 0; padding: 3px 4px 4px 6px; font-size: 0.65rem; line-height: 1; color: gray; pointer-events: none; }
@@ -429,11 +431,12 @@
 
   // Once a round has all its predictions, a tap on a cell or its score enters
   // the prediction as the tricks taken; holding longer opens the cell for
-  // another number. The hold is judged on release, because a phone brings up
-  // its keyboard only for a cursor placed while it handles a touch.
+  // another number. The cell opens on release, because a phone brings up its
+  // keyboard only for a cursor placed while it handles a touch.
   const HOLD_MS = 400;
   const HOLD_SLACK = 10; // px the pointer may wander
-  let press = null;      // { cell, round, player, start, x, y, timer }
+  const STILL = 3;       // px within which a touch taken away still counts as a hold
+  let press = null;      // { cell, round, player, x, y, wander, held, timer }
 
   function startPress(event, cell, round, player) {
     const takesTricks = cell.input.readOnly && !cell.locked;
@@ -442,8 +445,28 @@
     // that the release has just opened.
     event.preventDefault();
     endPress();
-    const timer = setTimeout(() => cell.entry.classList.add('held'), HOLD_MS);
-    press = { cell, round, player, start: event.timeStamp, x: event.clientX, y: event.clientY, timer };
+    const timer = setTimeout(() => {
+      press.held = true;
+      cell.entry.classList.add('held');
+    }, HOLD_MS);
+    press = { cell, round, player, x: event.clientX, y: event.clientY, wander: 0, held: false, timer };
+  }
+
+  function movePress(event) {
+    if (!press) return;
+    press.wander = Math.max(press.wander, Math.hypot(event.clientX - press.x, event.clientY - press.y));
+    if (press.wander > HOLD_SLACK) endPress();
+  }
+
+  // The browser took the touch away. For a scroll the finger has moved; an
+  // iPhone may also do it to a finger held still, and that is still a hold.
+  function cancelPress() {
+    if (!press) return;
+    const { cell, held, wander } = press;
+    endPress();
+    if (!held || wander > STILL) return;
+    editing?.cell.input.blur();
+    if (cell.input.readOnly && !cell.locked) openCell(cell);
   }
 
   function endPress() {
@@ -455,11 +478,11 @@
 
   function finishPress(event) {
     if (!press) return;
-    const { cell, round, player, start } = press;
+    const { cell, round, player, held } = press;
     endPress();
     editing?.cell.input.blur(); // store a number still being typed elsewhere
     if (!cell.input.readOnly || cell.locked) return; // which may change what this cell takes
-    if (event.timeStamp - start >= HOLD_MS) {
+    if (held) {
       openCell(cell);
       return;
     }
@@ -805,10 +828,8 @@
   $('hide-rows').addEventListener('click', () => { allRows = false; showRows(); });
 
   document.addEventListener('pointerup', finishPress);
-  document.addEventListener('pointercancel', endPress); // the touch became a scroll
-  document.addEventListener('pointermove', event => {
-    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLACK) endPress();
-  });
+  document.addEventListener('pointercancel', cancelPress);
+  document.addEventListener('pointermove', movePress);
   document.addEventListener('contextmenu', event => { if (press) event.preventDefault(); });
 
   $('change-predictions').addEventListener('click', () => {
