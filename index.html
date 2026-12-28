@@ -328,6 +328,38 @@
     return cell;
   }
 
+  // Ways to write a name, from full to shortest: 'Alice' becomes 'Alic.' and
+  // then 'Ali.', keeping at least three characters; 'Player 1' becomes 'Pl 1'.
+  function nameForms(name) {
+    const numbered = name.match(/^Player (\d+)$/);
+    if (numbered) return [name, `Pl ${numbered[1]}`];
+    const chars = [...name];
+    const forms = [name];
+    for (let kept = chars.length - 2; kept >= 3; kept--) {
+      forms.push(`${chars.slice(0, kept).join('').trimEnd()}.`);
+    }
+    return forms;
+  }
+
+  // While the table is wider than the screen, shorten the longest name.
+  function fitNames() {
+    if ($('game-view').hidden) return;
+    const wrap = document.querySelector('.table-wrap');
+    const headers = [...$('score-header').children].slice(1);
+    const forms = currentGame.names.map(nameForms);
+    const used = forms.map(() => 0);
+    headers.forEach((th, player) => { th.textContent = forms[player][0]; });
+    while (wrap.scrollWidth > wrap.clientWidth) {
+      let longest = -1;
+      headers.forEach((th, player) => {
+        if (used[player] === forms[player].length - 1) return;
+        if (longest < 0 || th.textContent.length > headers[longest].textContent.length) longest = player;
+      });
+      if (longest < 0) break; // nothing left to shorten
+      headers[longest].textContent = forms[longest][++used[longest]];
+    }
+  }
+
   function openGame(game) {
     currentGame = game;
     const { names } = game;
@@ -357,6 +389,7 @@
     }));
     renderScores();
     showView('game-view');
+    fitNames();
   }
 
   $('new-game').addEventListener('click', () => {
@@ -385,6 +418,8 @@
     const names = [...playersEl.querySelectorAll('input')].map(input => input.value.trim() || input.placeholder);
     openGame({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, names });
   });
+
+  window.addEventListener('resize', fitNames);
 
   showHome();
 </script>
