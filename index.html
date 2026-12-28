@@ -21,6 +21,8 @@
   table { border-collapse: collapse; width: 100%; }
   th, td { border: 1px solid #8888; padding: 0.5rem 0.75rem; text-align: center; }
   thead th { font-weight: bold; }
+  /* Thick lines below the names and below every block of rounds. */
+  thead tr > *, tr.block-end > * { border-bottom: 3px solid #888; }
   tbody th { font-weight: normal; }
   /* Shrink the left column to its content. */
   tr > :first-child { width: 1%; white-space: nowrap; padding-inline: 0.4rem; }
@@ -447,6 +449,8 @@
     cells = rounds.map((cards, round) => names.map((name, player) => createCell(round, player)));
     rows = rounds.map((cards, round) => {
       const tr = document.createElement('tr');
+      // One block of rounds per player count.
+      tr.classList.toggle('block-end', (round + 1) % names.length === 0);
       const th = document.createElement('th');
       th.scope = 'row';
       th.textContent = `${cards} ${ROUND_LETTERS[round % ROUND_LETTERS.length]}`;
