@@ -72,6 +72,8 @@
   .setting { display: flex; align-items: center; gap: 0.75rem; max-width: 24rem; }
   .setting input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
   .setting small { display: block; opacity: 0.7; }
+  /* Drawn, so that every suit is exactly as high as the digits next to it. */
+  .suit svg { height: 0.72em; height: 1cap; width: auto; fill: currentColor; }
   .suit.red { color: #d0021b; }
   @media (prefers-color-scheme: dark) { .suit.red { color: #ff6b6b; } }
   .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0 0 0.5rem; padding: 0; list-style: none; font-size: 0.875rem; color: var(--ink-2); }
@@ -117,7 +119,7 @@
   <h1>Settings</h1>
   <label class="setting">
     <input type="checkbox" id="french-suits">
-    <span>Show French suits<small>♣︎ ♥︎ ♦︎ ♠︎ instead of T H K P</small></span>
+    <span>Show French suits<small id="suits-example"></small></span>
   </label>
 </main>
 
@@ -183,8 +185,14 @@
   const DEFAULT_PLAYERS = 2;
   const DECK_SIZE = 52;
   const ROUND_LETTERS = ['T', 'H', 'K', 'P', 'S']; // cycled through round by round
-  // The French suits the letters stand for, as text and not as emoji. S has none.
-  const SUITS = { T: '\u2663\uFE0E', H: '\u2665\uFE0E', K: '\u2666\uFE0E', P: '\u2660\uFE0E' };
+  // The French suits the letters stand for, each as the viewBox and the path
+  // of a drawing that fills its box from top to bottom. S has none.
+  const SUITS = {
+    T: ['2 2 20 20', 'M12 2a4.6 4.6 0 0 1 3.4 7.7A4.6 4.6 0 1 1 13 16.6c.3 2.4 1 4.2 2.5 5.4h-7c1.5-1.2 2.2-3 2.5-5.4A4.6 4.6 0 1 1 8.6 9.7 4.6 4.6 0 0 1 12 2z'],
+    H: ['2 3 20 18.35', 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z'],
+    K: ['4.5 2 15 20', 'M12 2q3 5.5 7.5 10Q15 16.5 12 22 9 16.5 4.5 12 9 7.5 12 2z'],
+    P: ['3 2 18 20', 'M12 2s9 6.5 9 12.5c0 2.9-2.1 5-4.7 5-1.4 0-2.6-.6-3.5-1.6.3 1.8 1 3.1 2.2 4.1H9c1.2-1 1.9-2.3 2.2-4.1-.9 1-2.1 1.6-3.5 1.6-2.6 0-4.7-2.1-4.7-5C3 8.5 12 2 12 2z'],
+  };
   const RED_SUITS = ['H', 'K'];
 
   // Settings live in localStorage as { frenchSuits }.
@@ -195,15 +203,22 @@
   // What a round is marked with: its letter, or the suit if those are wanted.
   function roundMark(round) {
     const letter = ROUND_LETTERS[round % ROUND_LETTERS.length];
+    if (settings.frenchSuits && SUITS[letter]) return suitMark(letter);
     const mark = document.createElement('span');
-    const suit = settings.frenchSuits && SUITS[letter];
-    mark.textContent = suit || letter;
-    if (suit) {
-      mark.className = RED_SUITS.includes(letter) ? 'suit red' : 'suit';
-      mark.setAttribute('aria-label', letter);
-    }
+    mark.textContent = letter;
     return mark;
   }
+
+  function suitMark(letter) {
+    const [viewBox, path] = SUITS[letter];
+    const mark = document.createElement('span');
+    mark.className = RED_SUITS.includes(letter) ? 'suit red' : 'suit';
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', letter);
+    mark.innerHTML = `<svg viewBox="${viewBox}" aria-hidden="true"><path d="${path}"/></svg>`;
+    return mark;
+  }
+  document.getElementById('suits-example').append(...Object.keys(SUITS).flatMap(letter => [suitMark(letter), ' ']), 'instead of T H K P');
   const $ = id => document.getElementById(id);
   const playersEl = $('players');
 
