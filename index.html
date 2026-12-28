@@ -31,8 +31,12 @@
   td.entry { position: relative; width: 1.75rem; min-width: 1.75rem; padding: 0; }
   td.entry input { box-sizing: border-box; width: 100%; padding: 0.5rem 0; border: 0; background: none; color: inherit; text-align: center; outline-offset: -2px; }
   td.entry input[readonly] { pointer-events: none; }
+  /* Cells are tapped and held, which must not select text or open a menu. */
+  td.score, td.entry { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  td.entry input { -webkit-user-select: text; user-select: text; }
+  td.entry.held { outline: 2px solid; outline-offset: -2px; } /* held long enough: let go to type */
   /* The prediction, once the tricks have taken its place. */
-  .corner { position: absolute; top: 0; right: 0; padding: 3px 4px 4px 6px; font-size: 0.65rem; line-height: 1; color: gray; cursor: pointer; }
+  .corner { position: absolute; top: 0; right: 0; padding: 3px 4px 4px 6px; font-size: 0.65rem; line-height: 1; color: gray; pointer-events: none; }
   .corner:empty { display: none; }
   /* While predictions are being changed, the small number is the tricks taken, bottom left. */
   .changing-predictions .corner { top: auto; right: auto; bottom: 0; left: 0; padding: 4px 6px 3px 4px; }
@@ -259,12 +263,11 @@
   // Entries of the open game: currentGame.predictions[round][player] and
   // currentGame.tricks[round][player] hold the numbers typed in, or null.
   let rounds = [];               // cards per player, one entry per round
-  let cells = [];                // cells[round][player] = { score, entry, input, corner }
+  let cells = [];                // cells[round][player] = { score, entry, input, corner, locked }
   let rows = [];                 // the table row of each round
   let allRows = false;           // whether the rounds still to come are shown too
   let changingPredictions = false; // the pencil: every cell shows and takes its prediction
   let editing = null;            // { cell, round, player, mode, fresh } while an input has focus
-  let correctPrediction = false; // set while a cell is focused through its corner
 
   const entered = value => value !== null;
   const sum = numbers => numbers.reduce((total, number) => total + number, 0);
@@ -294,6 +297,7 @@
     cells.forEach((row, round) => {
       const predictions = currentGame.predictions[round];
       const { tricks, derived } = tricksTaken(round);
+      const takesTricks = !changingPredictions && predictionsComplete(round);
       row.forEach((cell, player) => {
         const prediction = predictions[player];
         const taken = tricks[player];
@@ -304,8 +308,12 @@
         const [main, small] = changingPredictions ? [prediction, taken] : [taken ?? prediction, prediction];
         cell.input.value = main ?? '';
         cell.corner.textContent = entered(taken) ? small : '';
-        cell.input.readOnly = !changingPredictions && derived.includes(player);
-        cell.input.tabIndex = cell.input.readOnly ? -1 : 0;
+        // Tricks that follow from the other players cannot be entered.
+        cell.locked = !changingPredictions && derived.includes(player);
+        // A cell that takes tricks answers to taps and holds (see startPress),
+        // so its input stays out of the pointer's reach until it is opened.
+        cell.input.readOnly = takesTricks;
+        cell.input.tabIndex = cell.locked ? -1 : 0;
       });
     });
     showRows();
@@ -337,10 +345,10 @@
   }
 
   function beginEdit(cell, round, player) {
-    if (cell.input.readOnly) return; // tricks that follow from the other players
+    if (cell.locked) return;
+    cell.input.readOnly = false;
     // A round takes predictions until it has them all, and tricks after that.
-    const forced = correctPrediction || changingPredictions;
-    const mode = forced || !predictionsComplete(round) ? 'predictions' : 'tricks';
+    const mode = changingPredictions || !predictionsComplete(round) ? 'predictions' : 'tricks';
     editing = { cell, round, player, mode, fresh: true };
     cell.input.value = currentGame[mode][round][player] ?? '';
     // With the pencil on, the corner already shows the tricks and keeps them.
@@ -405,12 +413,69 @@
     const numbers = currentGame[mode][round];
     for (let step = 1; step < numbers.length; step++) {
       const next = (player + step) % numbers.length;
-      const { input } = cells[round][next];
-      if (!entered(numbers[next]) && !input.readOnly) {
-        input.focus();
+      if (!entered(numbers[next]) && !cells[round][next].locked) {
+        openCell(cells[round][next]);
         return;
       }
     }
+  }
+
+  // Put the cursor into a cell. The input is made writable first: a phone
+  // decides at that moment whether to bring up its keyboard.
+  function openCell(cell) {
+    cell.input.readOnly = false;
+    cell.input.focus();
+  }
+
+  // Once a round has all its predictions, a tap on a cell or its score enters
+  // the prediction as the tricks taken; holding longer opens the cell for
+  // another number. The hold is judged on release, because a phone brings up
+  // its keyboard only for a cursor placed while it handles a touch.
+  const HOLD_MS = 400;
+  const HOLD_SLACK = 10; // px the pointer may wander
+  let press = null;      // { cell, round, player, start, x, y, timer }
+
+  function startPress(event, cell, round, player) {
+    const takesTricks = cell.input.readOnly && !cell.locked;
+    if (!takesTricks || event.button !== 0) return;
+    // No mouse events for this touch: they would take the cursor out of a cell
+    // that the release has just opened.
+    event.preventDefault();
+    endPress();
+    const timer = setTimeout(() => cell.entry.classList.add('held'), HOLD_MS);
+    press = { cell, round, player, start: event.timeStamp, x: event.clientX, y: event.clientY, timer };
+  }
+
+  function endPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press.cell.entry.classList.remove('held');
+    press = null;
+  }
+
+  function finishPress(event) {
+    if (!press) return;
+    const { cell, round, player, start } = press;
+    endPress();
+    editing?.cell.input.blur(); // store a number still being typed elsewhere
+    if (!cell.input.readOnly || cell.locked) return; // which may change what this cell takes
+    if (event.timeStamp - start >= HOLD_MS) {
+      openCell(cell);
+      return;
+    }
+    const tricks = currentGame.tricks[round];
+    const prediction = currentGame.predictions[round][player];
+    if (entered(tricks[player])) return; // only a hold changes a number
+    if (sum(tricks.filter(entered)) + prediction > rounds[round]) {
+      // Not that many tricks are left, so it has to be typed.
+      refuse(cell, '');
+      openCell(cell);
+      return;
+    }
+    tricks[player] = prediction;
+    try { saveCurrentGame(); } catch { /* leaving the game reports storage problems */ }
+    showHint('');
+    renderScores();
   }
 
   function createCell(round, player) {
@@ -431,6 +496,9 @@
 
     // A click on the score opens the entry next to it.
     score.addEventListener('click', () => { if (!input.readOnly) input.focus(); });
+    for (const td of [score, entry]) {
+      td.addEventListener('pointerdown', event => startPress(event, cell, round, player));
+    }
     input.addEventListener('focus', () => beginEdit(cell, round, player));
     input.addEventListener('blur', endEdit);
     input.addEventListener('click', () => input.setSelectionRange(0, input.value.length));
@@ -464,16 +532,6 @@
       const { mode } = editing;
       input.blur(); // stores the number
       focusNextOpen(round, player, mode);
-    });
-
-    // Pressing the small prediction in the corner reopens it for correction.
-    corner.addEventListener('mousedown', event => {
-      event.preventDefault(); // the focus is moved below, not by the browser
-      editing?.cell.input.blur(); // store whatever is being typed
-      input.readOnly = false;
-      correctPrediction = true;
-      input.focus();
-      correctPrediction = false;
     });
     return cell;
   }
@@ -733,6 +791,13 @@
 
   $('show-rows').addEventListener('click', () => { allRows = true; showRows(); });
   $('hide-rows').addEventListener('click', () => { allRows = false; showRows(); });
+
+  document.addEventListener('pointerup', finishPress);
+  document.addEventListener('pointercancel', endPress); // the touch became a scroll
+  document.addEventListener('pointermove', event => {
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLACK) endPress();
+  });
+  document.addEventListener('contextmenu', event => { if (press) event.preventDefault(); });
 
   $('change-predictions').addEventListener('click', () => {
     editing?.cell.input.blur(); // store a number still being typed
