@@ -70,6 +70,11 @@
     }
   }
   .chart p { margin: 0; color: var(--ink-2); }
+  /* The choice of what the chart shows: two buttons joined into one. */
+  .chart-modes { display: inline-flex; margin-bottom: 0.75rem; border: 1px solid; border-radius: 0.5rem; overflow: hidden; }
+  .chart-modes button { padding: 0.375rem 0.75rem; border: 0; background: none; color: inherit; font-size: 0.875rem; }
+  .chart-modes button[aria-pressed="true"] { background: CanvasText; color: Canvas; }
+  .tip small { font-size: inherit; font-variant-numeric: tabular-nums; }
   .toolbar.end { justify-content: flex-end; }
   .setting { display: flex; align-items: center; gap: 0.75rem; max-width: 24rem; margin-bottom: 1rem; }
   .setting input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
@@ -180,6 +185,10 @@
     </button>
   </div>
   <h1>Score chart</h1>
+  <div class="chart-modes" id="chart-modes" role="group" aria-label="What the chart shows">
+    <button type="button" id="chart-total">Total</button>
+    <button type="button" id="chart-relative">Compared to average</button>
+  </div>
   <figure class="chart">
     <p id="chart-empty" hidden>No round has been scored yet.</p>
     <ul class="legend" id="chart-legend"></ul>
@@ -201,7 +210,7 @@
   };
   const RED_SUITS = ['H', 'K'];
 
-  // Settings live in localStorage as { frenchSuits, circleCorrect }.
+  // Settings live in localStorage as { frenchSuits, circleCorrect, chartRelative }.
   const SETTINGS_KEY = 'card-scoring-settings';
   let settings = {};
   try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { /* the defaults */ }
@@ -750,6 +759,13 @@
     chart = null;
     $('chart-empty').hidden = last > 0;
     $('chart-legend').hidden = last === 0 || names.length === 1; // one line needs no legend
+    // The scores all rise at much the same pace, which leaves the differences
+    // small against the totals. Compared to the average of each round, they
+    // fill the chart. One player alone has nobody to be compared with.
+    const relative = !!settings.chartRelative && names.length > 1;
+    $('chart-modes').hidden = last === 0 || names.length === 1;
+    $('chart-total').setAttribute('aria-pressed', !relative);
+    $('chart-relative').setAttribute('aria-pressed', relative);
     plot.replaceChildren();
     if (last === 0) return;
 
@@ -764,18 +780,25 @@
 
     const width = plot.clientWidth;
     const height = Math.round(Math.min(400, Math.max(220, width * 0.55)));
-    const yStep = tickStep(Math.max(...scores[last]), 4);
-    const yMax = Math.max(yStep, Math.ceil(Math.max(...scores[last]) / yStep) * yStep);
-    const left = 12 + String(yMax).length * 7, right = 12, top = 10, bottom = 40;
+    // What is drawn for each round: the totals, or how far each is from their average.
+    const points = relative ? scores.map(totals => totals.map(total => total - sum(totals) / totals.length)) : scores;
+    const lowest = relative ? Math.min(...points.flat()) : 0;
+    const highest = Math.max(...points.flat());
+    const yStep = tickStep(highest - lowest, 4);
+    const yMin = Math.floor(lowest / yStep) * yStep;
+    const yMax = Math.max(yMin + yStep, Math.ceil(highest / yStep) * yStep);
+    const signed = value => relative && value ? `${value > 0 ? '+' : '\u2212'}${Math.abs(value)}` : String(value);
+    const left = 12 + Math.max(signed(yMin).length, signed(yMax).length) * 7, right = 12, top = 10, bottom = 40;
     const x = round => left + (width - left - right) * round / last;
-    const y = score => top + (height - top - bottom) * (1 - score / yMax);
+    const y = value => top + (height - top - bottom) * (yMax - value) / (yMax - yMin);
 
     const svg = svgEl('svg', { width, height, viewBox: `0 0 ${width} ${height}`, tabindex: 0, role: 'img' });
-    svg.setAttribute('aria-label', `Scores of ${names.join(', ')} after each round`);
-    for (let score = 0; score <= yMax; score += yStep) {
+    svg.setAttribute('aria-label', `Scores of ${names.join(', ')} after each round${relative ? ', compared to their average' : ''}`);
+    // The darker line is zero: no points, or the average.
+    for (let score = yMin; score <= yMax; score += yStep) {
       svg.append(svgEl('line', { x1: left, x2: width - right, y1: y(score), y2: y(score), stroke: score ? 'var(--grid)' : 'var(--axis)' }));
       const label = svgEl('text', { x: left - 6, y: y(score) + 4, 'text-anchor': 'end' });
-      label.textContent = score;
+      label.textContent = signed(score);
       svg.append(label);
     }
     for (let round = 0; round <= last; round += tickStep(last, 8)) {
@@ -789,7 +812,7 @@
     svg.append(title, cross);
 
     names.forEach((name, player) => {
-      const d = scores.map((totals, round) => `${round ? 'L' : 'M'}${x(round)} ${y(totals[player])}`).join('');
+      const d = points.map((values, round) => `${round ? 'L' : 'M'}${x(round)} ${y(values[player])}`).join('');
       svg.append(svgEl('path', { d, fill: 'none', stroke: seriesColor(player), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
     });
     // One dot per line, ringed in the surface colour so that crossing lines stay apart.
@@ -799,7 +822,7 @@
     const tip = document.createElement('div');
     tip.className = 'tip';
     plot.append(svg, tip);
-    chart = { scores, x, top, width, dots, cross, tip, y };
+    chart = { scores, points, relative, x, top, width, dots, cross, tip, y };
 
     // The readout follows the pointer to the nearest round, or the arrow keys.
     const moveTo = round => {
@@ -826,14 +849,15 @@
   }
 
   // Dots on the round being read (the latest one by default), and for a chosen
-  // round a hairline and a box listing every player's score, highest first.
+  // round a hairline and a box listing every player's score, highest first,
+  // along with the distance from the average if that is what is drawn.
   function showReadout() {
     if (!chart) return;
-    const { scores, x, y, top, width, dots, cross, tip } = chart;
+    const { scores, points, relative, x, y, top, width, dots, cross, tip } = chart;
     const round = chartAt ?? scores.length - 1;
     dots.forEach((dot, player) => {
       dot.setAttribute('cx', x(round));
-      dot.setAttribute('cy', y(scores[round][player]));
+      dot.setAttribute('cy', y(points[round][player]));
     });
     cross.toggleAttribute('hidden', chartAt === null);
     tip.hidden = chartAt === null;
@@ -847,6 +871,12 @@
       const score = document.createElement('strong');
       score.textContent = scores[round][player];
       li.append(keyOf(player), score, currentGame.names[player]);
+      if (relative) {
+        const apart = Math.round(points[round][player]);
+        const small = document.createElement('small');
+        small.textContent = apart ? `${apart > 0 ? '+' : '\u2212'}${Math.abs(apart)}` : '\u00b10';
+        li.append(small);
+      }
       return li;
     }));
     tip.replaceChildren(round ? `Round ${round}` : 'Start', list);
@@ -944,6 +974,14 @@
   });
 
   $('show-chart').addEventListener('click', showChart);
+  for (const [id, relative] of [['chart-total', false], ['chart-relative', true]]) {
+    $(id).addEventListener('click', () => {
+      settings.chartRelative = relative;
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* it holds until the page is closed */ }
+      chartAt = null;
+      renderChart();
+    });
+  }
   $('chart-back').addEventListener('click', showTable);
 
   $('back').addEventListener('click', () => {
