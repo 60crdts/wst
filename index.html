@@ -37,9 +37,39 @@
   /* Floats at the top of the screen, clear of an on-screen keyboard. */
   #hint { position: fixed; top: 0.5rem; left: 50%; transform: translateX(-50%); z-index: 1; width: max-content; max-width: calc(100% - 2rem); margin: 0; padding: 0.5rem 1rem; border-radius: 0.5rem; background: #b00020; color: #fff; text-align: center; }
   .rows-toggle { display: block; width: 100%; padding: 0.25rem; border: 0; background: none; color: inherit; }
-  #back { display: block; margin-left: -0.5rem; padding: 0.25rem; border: 0; background: none; color: inherit; }
-  #back svg { display: block; width: 2rem; height: 2rem; }
-  #back + h1 { margin-top: 0; }
+  .toolbar { display: flex; justify-content: space-between; margin-inline: -0.5rem; }
+  .toolbar + h1 { margin-top: 0; }
+  .icon-button { padding: 0.25rem; border: 0; background: none; color: inherit; }
+  .icon-button svg { display: block; width: 2rem; height: 2rem; }
+
+  /* Score chart. One colour per player, in a fixed order; the light and dark
+     values are steps of the same hues, each checked against its surface. */
+  .chart {
+    --surface: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11, 11, 11, 0.1);
+    --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+    --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+    --series-rest: #9c9c9c;
+    margin: 0; padding: 0.75rem; border: 1px solid var(--ring); border-radius: 0.5rem; background: var(--surface); color: var(--ink);
+  }
+  @media (prefers-color-scheme: dark) {
+    .chart {
+      --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747; --ring: rgba(255, 255, 255, 0.1);
+      --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+      --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+      --series-rest: #666666;
+    }
+  }
+  .chart p { margin: 0; color: var(--ink-2); }
+  .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0 0 0.5rem; padding: 0; list-style: none; font-size: 0.875rem; color: var(--ink-2); }
+  .legend li, .tip li { display: flex; align-items: center; gap: 0.375rem; }
+  .legend strong, .tip strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .key { flex: none; width: 0.875rem; height: 3px; border-radius: 2px; }
+  .plot { position: relative; }
+  .plot svg { display: block; touch-action: pan-y; outline: none; } /* focus shows as the readout */
+  .plot text { font-size: 12px; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; padding: 0.5rem 0.625rem; border: 1px solid var(--ring); border-radius: 0.375rem; background: var(--surface); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); font-size: 0.8125rem; color: var(--ink-2); white-space: nowrap; pointer-events: none; }
+  .tip ul { margin: 0.25rem 0 0; padding: 0; list-style: none; }
+  .tip strong { min-width: 1.5em; text-align: right; }
   .rows-toggle svg { display: block; width: 1.5rem; height: 1.5rem; margin: 0 auto; }
 </style>
 </head>
@@ -67,9 +97,14 @@
 </main>
 
 <main id="game-view" hidden>
-  <button type="button" id="back" aria-label="Save and go back to the games">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-  </button>
+  <div class="toolbar">
+    <button type="button" class="icon-button" id="back" aria-label="Save and go back to the games">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button type="button" class="icon-button" id="show-chart" aria-label="Show the score chart">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 15l4-5 3 3 5-7"/></svg>
+    </button>
+  </div>
   <h1>Scores</h1>
   <div class="table-wrap">
     <table>
@@ -84,6 +119,20 @@
   <button type="button" class="rows-toggle" id="hide-rows" aria-label="Hide the rounds still to come" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>
   </button>
+</main>
+
+<main id="chart-view" hidden>
+  <div class="toolbar">
+    <button type="button" class="icon-button" id="chart-back" aria-label="Back to the score table">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+  </div>
+  <h1>Score chart</h1>
+  <figure class="chart">
+    <p id="chart-empty" hidden>No round has been scored yet.</p>
+    <ul class="legend" id="chart-legend"></ul>
+    <div class="plot" id="chart-plot"></div>
+  </figure>
 </main>
 
 <script>
@@ -222,6 +271,9 @@
     return { tricks: all, derived: open };
   }
 
+  // A correct prediction earns 10 on top of the tricks taken.
+  const points = (taken, prediction) => taken === prediction ? taken + 10 : taken;
+
   function renderScores() {
     const totals = currentGame.names.map(() => 0);
     cells.forEach((row, round) => {
@@ -230,8 +282,7 @@
       row.forEach((cell, player) => {
         const prediction = predictions[player];
         const taken = tricks[player];
-        // A correct prediction earns 10 on top of the tricks taken.
-        if (entered(taken)) totals[player] += taken === prediction ? taken + 10 : taken;
+        if (entered(taken)) totals[player] += points(taken, prediction);
         cell.score.textContent = entered(taken) ? totals[player] : '';
         // The prediction is the main number until the tricks are known, then
         // it moves to the corner.
@@ -432,6 +483,181 @@
     }
   }
 
+  // Score chart: one line per player, the score after each round played so far.
+  const SERIES_COLORS = 8; // players beyond the palette share a gray
+  const SVG = 'http://www.w3.org/2000/svg';
+  let chart = null;   // what the readout needs of the chart on screen
+  let chartAt = null; // the round the readout sits on, or null when it is off
+
+  function svgEl(tag, attributes = {}) {
+    const el = document.createElementNS(SVG, tag);
+    for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+    return el;
+  }
+
+  // Every player's score at the start and after each round played so far.
+  function scoreHistory() {
+    const totals = currentGame.names.map(() => 0);
+    const scores = [[...totals]];
+    let played = 0;
+    rounds.forEach((cards, round) => {
+      const { tricks } = tricksTaken(round);
+      tricks.forEach((taken, player) => {
+        if (entered(taken)) totals[player] += points(taken, currentGame.predictions[round][player]);
+      });
+      if (tricks.some(entered)) played = round + 1;
+      scores.push([...totals]);
+    });
+    return scores.slice(0, played + 1);
+  }
+
+  // A round distance between axis ticks: 1, 2 or 5 times a power of ten.
+  function tickStep(span, ticks) {
+    const raw = Math.max(1, span / ticks);
+    const power = 10 ** Math.floor(Math.log10(raw));
+    return [1, 2, 5, 10].find(factor => factor * power >= raw) * power;
+  }
+
+  const seriesColor = player => player < SERIES_COLORS ? `var(--series-${player + 1})` : 'var(--series-rest)';
+
+  // The short stroke that stands for a player's line in the legend and readout.
+  function keyOf(player) {
+    const key = document.createElement('span');
+    key.className = 'key';
+    key.style.background = seriesColor(player);
+    return key;
+  }
+
+  function renderChart() {
+    if ($('chart-view').hidden) return;
+    const { names } = currentGame;
+    const scores = scoreHistory();
+    const last = scores.length - 1;
+    const plot = $('chart-plot');
+    chart = null;
+    $('chart-empty').hidden = last > 0;
+    $('chart-legend').hidden = last === 0 || names.length === 1; // one line needs no legend
+    plot.replaceChildren();
+    if (last === 0) return;
+
+    // Legend: the players in table order, each with the current score.
+    $('chart-legend').replaceChildren(...names.map((name, player) => {
+      const li = document.createElement('li');
+      const score = document.createElement('strong');
+      score.textContent = scores[last][player];
+      li.append(keyOf(player), name, score);
+      return li;
+    }));
+
+    const width = plot.clientWidth;
+    const height = Math.round(Math.min(400, Math.max(220, width * 0.55)));
+    const yStep = tickStep(Math.max(...scores[last]), 4);
+    const yMax = Math.max(yStep, Math.ceil(Math.max(...scores[last]) / yStep) * yStep);
+    const left = 12 + String(yMax).length * 7, right = 12, top = 10, bottom = 40;
+    const x = round => left + (width - left - right) * round / last;
+    const y = score => top + (height - top - bottom) * (1 - score / yMax);
+
+    const svg = svgEl('svg', { width, height, viewBox: `0 0 ${width} ${height}`, tabindex: 0, role: 'img' });
+    svg.setAttribute('aria-label', `Scores of ${names.join(', ')} after each round`);
+    for (let score = 0; score <= yMax; score += yStep) {
+      svg.append(svgEl('line', { x1: left, x2: width - right, y1: y(score), y2: y(score), stroke: score ? 'var(--grid)' : 'var(--axis)' }));
+      const label = svgEl('text', { x: left - 6, y: y(score) + 4, 'text-anchor': 'end' });
+      label.textContent = score;
+      svg.append(label);
+    }
+    for (let round = 0; round <= last; round += tickStep(last, 8)) {
+      const label = svgEl('text', { x: x(round), y: height - bottom + 16, 'text-anchor': 'middle' });
+      label.textContent = round;
+      svg.append(label);
+    }
+    const title = svgEl('text', { x: (left + width - right) / 2, y: height - 6, 'text-anchor': 'middle' });
+    title.textContent = 'Round';
+    const cross = svgEl('line', { y1: top, y2: height - bottom, stroke: 'var(--axis)' });
+    svg.append(title, cross);
+
+    names.forEach((name, player) => {
+      const d = scores.map((totals, round) => `${round ? 'L' : 'M'}${x(round)} ${y(totals[player])}`).join('');
+      svg.append(svgEl('path', { d, fill: 'none', stroke: seriesColor(player), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    });
+    // One dot per line, ringed in the surface colour so that crossing lines stay apart.
+    const dots = names.map((name, player) => svgEl('circle', { r: 4, fill: seriesColor(player), stroke: 'var(--surface)', 'stroke-width': 2 }));
+    svg.append(...dots);
+
+    const tip = document.createElement('div');
+    tip.className = 'tip';
+    plot.append(svg, tip);
+    chart = { scores, x, top, width, dots, cross, tip, y };
+
+    // The readout follows the pointer to the nearest round, or the arrow keys.
+    const moveTo = round => {
+      chartAt = Math.min(last, Math.max(0, round));
+      showReadout();
+    };
+    const follow = event => moveTo(Math.round((event.clientX - svg.getBoundingClientRect().left - left) / (width - left - right) * last));
+    svg.addEventListener('pointerdown', follow);
+    svg.addEventListener('pointermove', follow);
+    svg.addEventListener('pointerleave', event => {
+      if (event.pointerType !== 'mouse') return; // after a touch it stays until something else is tapped
+      chartAt = null;
+      showReadout();
+    });
+    svg.addEventListener('focus', () => { if (chartAt === null) moveTo(last); });
+    svg.addEventListener('blur', () => { chartAt = null; showReadout(); });
+    svg.addEventListener('keydown', event => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      moveTo((chartAt ?? last) + step);
+    });
+    showReadout();
+  }
+
+  // Dots on the round being read (the latest one by default), and for a chosen
+  // round a hairline and a box listing every player's score, highest first.
+  function showReadout() {
+    if (!chart) return;
+    const { scores, x, y, top, width, dots, cross, tip } = chart;
+    const round = chartAt ?? scores.length - 1;
+    dots.forEach((dot, player) => {
+      dot.setAttribute('cx', x(round));
+      dot.setAttribute('cy', y(scores[round][player]));
+    });
+    cross.toggleAttribute('hidden', chartAt === null);
+    tip.hidden = chartAt === null;
+    if (chartAt === null) return;
+    cross.setAttribute('x1', x(round));
+    cross.setAttribute('x2', x(round));
+    const list = document.createElement('ul');
+    const ranked = currentGame.names.map((name, player) => player).sort((a, b) => scores[round][b] - scores[round][a]);
+    list.append(...ranked.map(player => {
+      const li = document.createElement('li');
+      const score = document.createElement('strong');
+      score.textContent = scores[round][player];
+      li.append(keyOf(player), score, currentGame.names[player]);
+      return li;
+    }));
+    tip.replaceChildren(round ? `Round ${round}` : 'Start', list);
+    // Beside the hairline, on whichever side has room.
+    const beside = x(round) + 12;
+    tip.style.left = `${beside + tip.offsetWidth > width ? Math.max(0, x(round) - 12 - tip.offsetWidth) : beside}px`;
+    tip.style.top = `${top}px`;
+  }
+
+  function showChart() {
+    editing?.cell.input.blur(); // count a number still being typed
+    history.replaceState(null, '', `#${currentGame.id}/chart`);
+    showView('chart-view');
+    chartAt = null;
+    renderChart();
+  }
+
+  function showTable() {
+    // The address names the open game, so that a reload comes back to it.
+    history.replaceState(null, '', `#${currentGame.id}`);
+    showView('game-view');
+    fitNames();
+  }
+
   function openGame(game) {
     currentGame = game;
     const { names } = game;
@@ -465,10 +691,7 @@
     allRows = false;
     showHint('');
     renderScores();
-    // The address names the open game, so that a reload comes back to it.
-    history.replaceState(null, '', `#${game.id}`);
-    showView('game-view');
-    fitNames();
+    showTable();
   }
 
   $('new-game').addEventListener('click', () => {
@@ -483,6 +706,9 @@
 
   $('show-rows').addEventListener('click', () => { allRows = true; showRows(); });
   $('hide-rows').addEventListener('click', () => { allRows = false; showRows(); });
+
+  $('show-chart').addEventListener('click', showChart);
+  $('chart-back').addEventListener('click', showTable);
 
   $('back').addEventListener('click', () => {
     editing?.cell.input.blur(); // store a number still being typed
@@ -502,10 +728,21 @@
     try { saveCurrentGame(); } catch { /* leaving the game reports storage problems */ }
   });
 
-  window.addEventListener('resize', fitNames);
+  window.addEventListener('resize', () => {
+    fitNames();
+    chartAt = null;
+    renderChart();
+  });
 
-  const reopened = loadGames().find(game => game.id === location.hash.slice(1));
-  if (reopened) openGame(reopened); else showHome();
+  // Reopen what the address names: '#<game id>', with '/chart' for the chart.
+  const [gameId, view] = location.hash.slice(1).split('/');
+  const reopened = loadGames().find(game => game.id === gameId);
+  if (reopened) {
+    openGame(reopened);
+    if (view === 'chart') showChart();
+  } else {
+    showHome();
+  }
 </script>
 </body>
 </html>
