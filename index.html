@@ -13,6 +13,9 @@
   .player { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; max-width: 24rem; }
   .player input { flex: 1; min-width: 0; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+  #game-list { list-style: none; padding: 0; display: grid; gap: 0.5rem; max-width: 24rem; }
+  #game-list button { width: 100%; text-align: left; }
+  #game-list small { display: block; opacity: 0.7; }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; }
   th, td { border: 1px solid #8888; padding: 0.5rem 0.75rem; text-align: center; }
@@ -27,6 +30,10 @@
 <main id="home-view">
   <h1>Card Game Scoring</h1>
   <button type="button" id="new-game">New game</button>
+  <section id="saved-games" hidden>
+    <h2>Running games</h2>
+    <ul id="game-list"></ul>
+  </section>
 </main>
 
 <main id="setup-view" hidden>
@@ -48,6 +55,9 @@
       <thead><tr id="score-header"></tr></thead>
       <tbody id="score-body"></tbody>
     </table>
+  </div>
+  <div class="actions">
+    <button type="button" id="save-game">Save game</button>
   </div>
 </main>
 
@@ -110,7 +120,45 @@
     return rounds;
   }
 
-  function startGame(names) {
+  // Saved games live in localStorage as [{ id, names, savedAt }], newest first.
+  const STORAGE_KEY = 'card-scoring-games';
+  let currentGame = null;
+
+  function loadGames() {
+    try {
+      const games = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      return Array.isArray(games) ? games : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCurrentGame() {
+    currentGame.savedAt = Date.now();
+    const others = loadGames().filter(game => game.id !== currentGame.id);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([currentGame, ...others]));
+  }
+
+  function showHome() {
+    const games = loadGames();
+    $('game-list').replaceChildren(...games.map(game => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const when = document.createElement('small');
+      when.textContent = new Date(game.savedAt).toLocaleString();
+      button.append(game.names.join(', '), when);
+      button.addEventListener('click', () => openGame(game));
+      const li = document.createElement('li');
+      li.append(button);
+      return li;
+    }));
+    $('saved-games').hidden = games.length === 0;
+    showView('home-view');
+  }
+
+  function openGame(game) {
+    currentGame = game;
+    const { names } = game;
     const headers = names.map(name => {
       const th = document.createElement('th');
       th.scope = 'col';
@@ -139,12 +187,25 @@
   });
 
   $('add-player').addEventListener('click', () => addPlayer().focus());
-  $('cancel').addEventListener('click', () => showView('home-view'));
+  $('cancel').addEventListener('click', showHome);
+
+  $('save-game').addEventListener('click', () => {
+    try {
+      saveCurrentGame();
+    } catch {
+      alert('This browser would not store the game.');
+      return;
+    }
+    showHome();
+  });
 
   $('setup-form').addEventListener('submit', event => {
     event.preventDefault();
-    startGame([...playersEl.querySelectorAll('input')].map(input => input.value.trim() || input.placeholder));
+    const names = [...playersEl.querySelectorAll('input')].map(input => input.value.trim() || input.placeholder);
+    openGame({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, names });
   });
+
+  showHome();
 </script>
 </body>
 </html>
