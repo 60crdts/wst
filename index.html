@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card Game Scoring</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 60rem; margin: 0 auto; padding: 1rem; }
+  [hidden] { display: none !important; }
+  button, input { font: inherit; padding: 0.5rem 0.75rem; }
+  button { cursor: pointer; }
+  .player { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; max-width: 24rem; }
+  .player input { flex: 1; min-width: 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #8888; padding: 0.5rem 0.75rem; text-align: center; }
+  thead th { font-weight: bold; }
+</style>
+</head>
+<body>
+
+<main id="home-view">
+  <h1>Card Game Scoring</h1>
+  <button type="button" id="new-game">New game</button>
+</main>
+
+<main id="setup-view" hidden>
+  <h1>New game</h1>
+  <form id="setup-form">
+    <div id="players"></div>
+    <button type="button" id="add-player">Add player</button>
+    <div class="actions">
+      <button type="submit">Start game</button>
+      <button type="button" id="cancel">Cancel</button>
+    </div>
+  </form>
+</main>
+
+<main id="game-view" hidden>
+  <h1>Scores</h1>
+  <div class="table-wrap">
+    <table>
+      <thead><tr id="score-header"></tr></thead>
+      <tbody id="score-body"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+  const DEFAULT_PLAYERS = 2;
+  const $ = id => document.getElementById(id);
+  const playersEl = $('players');
+
+  function showView(id) {
+    for (const view of document.querySelectorAll('main')) view.hidden = view.id !== id;
+  }
+
+  // Keep labels numbered, and never allow the last player to be removed.
+  function refreshPlayers() {
+    const rows = [...playersEl.children];
+    rows.forEach((row, i) => {
+      const input = row.querySelector('input');
+      const remove = row.querySelector('button');
+      input.placeholder = `Player ${i + 1}`;
+      input.setAttribute('aria-label', `Player ${i + 1} name`);
+      remove.setAttribute('aria-label', `Remove player ${i + 1}`);
+      remove.disabled = rows.length === 1;
+    });
+  }
+
+  function addPlayer() {
+    const row = document.createElement('div');
+    row.className = 'player';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.required = true;
+    input.pattern = '.*\\S.*'; // reject whitespace-only names
+    input.title = 'Enter a name';
+    input.autocomplete = 'off';
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '✕';
+    remove.addEventListener('click', () => {
+      row.remove();
+      refreshPlayers();
+    });
+
+    row.append(input, remove);
+    playersEl.append(row);
+    refreshPlayers();
+    return input;
+  }
+
+  function startGame(names) {
+    const headers = names.map(name => {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = name;
+      return th;
+    });
+    // The left column is intentionally unnamed.
+    $('score-header').replaceChildren(document.createElement('td'), ...headers);
+    $('score-body').replaceChildren();
+    showView('game-view');
+  }
+
+  $('new-game').addEventListener('click', () => {
+    playersEl.replaceChildren();
+    for (let i = 0; i < DEFAULT_PLAYERS; i++) addPlayer();
+    showView('setup-view');
+    playersEl.querySelector('input').focus();
+  });
+
+  $('add-player').addEventListener('click', () => addPlayer().focus());
+  $('cancel').addEventListener('click', () => showView('home-view'));
+
+  $('setup-form').addEventListener('submit', event => {
+    event.preventDefault();
+    startGame([...playersEl.querySelectorAll('input')].map(input => input.value.trim()));
+  });
+</script>
+</body>
+</html>
