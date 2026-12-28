@@ -68,6 +68,12 @@
     }
   }
   .chart p { margin: 0; color: var(--ink-2); }
+  .toolbar.end { justify-content: flex-end; }
+  .setting { display: flex; align-items: center; gap: 0.75rem; max-width: 24rem; }
+  .setting input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
+  .setting small { display: block; opacity: 0.7; }
+  .suit.red { color: #d0021b; }
+  @media (prefers-color-scheme: dark) { .suit.red { color: #ff6b6b; } }
   .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0 0 0.5rem; padding: 0; list-style: none; font-size: 0.875rem; color: var(--ink-2); }
   .legend li, .tip li { display: flex; align-items: center; gap: 0.375rem; }
   .legend strong, .tip strong { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -89,12 +95,30 @@
 <body>
 
 <main id="home-view">
+  <div class="toolbar end">
+    <button type="button" class="icon-button" id="show-settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+  </div>
   <h1>Card Game Scoring</h1>
   <button type="button" id="new-game">New game</button>
   <section id="saved-games" hidden>
     <h2>Running games</h2>
     <ul id="game-list"></ul>
   </section>
+</main>
+
+<main id="settings-view" hidden>
+  <div class="toolbar">
+    <button type="button" class="icon-button" id="settings-back" aria-label="Back to the games">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+  </div>
+  <h1>Settings</h1>
+  <label class="setting">
+    <input type="checkbox" id="french-suits">
+    <span>Show French suits<small>♣︎ ♥︎ ♦︎ ♠︎ instead of T H K P</small></span>
+  </label>
 </main>
 
 <main id="setup-view" hidden>
@@ -159,6 +183,27 @@
   const DEFAULT_PLAYERS = 2;
   const DECK_SIZE = 52;
   const ROUND_LETTERS = ['T', 'H', 'K', 'P', 'S']; // cycled through round by round
+  // The French suits the letters stand for, as text and not as emoji. S has none.
+  const SUITS = { T: '\u2663\uFE0E', H: '\u2665\uFE0E', K: '\u2666\uFE0E', P: '\u2660\uFE0E' };
+  const RED_SUITS = ['H', 'K'];
+
+  // Settings live in localStorage as { frenchSuits }.
+  const SETTINGS_KEY = 'card-scoring-settings';
+  let settings = {};
+  try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { /* the defaults */ }
+
+  // What a round is marked with: its letter, or the suit if those are wanted.
+  function roundMark(round) {
+    const letter = ROUND_LETTERS[round % ROUND_LETTERS.length];
+    const mark = document.createElement('span');
+    const suit = settings.frenchSuits && SUITS[letter];
+    mark.textContent = suit || letter;
+    if (suit) {
+      mark.className = RED_SUITS.includes(letter) ? 'suit red' : 'suit';
+      mark.setAttribute('aria-label', letter);
+    }
+    return mark;
+  }
   const $ = id => document.getElementById(id);
   const playersEl = $('players');
 
@@ -824,7 +869,7 @@
       tr.classList.toggle('block-end', (round + 1) % names.length === 0);
       const th = document.createElement('th');
       th.scope = 'row';
-      th.textContent = `${cards} ${ROUND_LETTERS[round % ROUND_LETTERS.length]}`;
+      th.append(`${cards} `, roundMark(round));
       tr.append(th, ...cells[round].flatMap(cell => [cell.score, cell.entry]));
       return tr;
     });
@@ -852,6 +897,16 @@
   document.addEventListener('pointercancel', cancelPress);
   document.addEventListener('pointermove', movePress);
   document.addEventListener('contextmenu', event => { if (press) event.preventDefault(); });
+
+  $('show-settings').addEventListener('click', () => {
+    $('french-suits').checked = !!settings.frenchSuits;
+    showView('settings-view');
+  });
+  $('settings-back').addEventListener('click', showHome);
+  $('french-suits').addEventListener('change', event => {
+    settings.frenchSuits = event.target.checked;
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* it holds until the page is closed */ }
+  });
 
   $('change-predictions').addEventListener('click', () => {
     editing?.cell.input.blur(); // store a number still being typed
