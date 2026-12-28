@@ -23,6 +23,14 @@
   tbody th { font-weight: normal; }
   /* Shrink the left column to its content. */
   tr > :first-child { width: 1%; white-space: nowrap; padding-inline: 0.4rem; }
+  td.score { min-width: 3ch; padding-inline: 0.25rem; }
+  /* Prediction, later the tricks taken: one or two digits, so kept narrow. */
+  td.entry { position: relative; width: 1.75rem; min-width: 1.75rem; padding: 0; }
+  td.entry input { box-sizing: border-box; width: 100%; padding: 0.5rem 0; border: 0; background: none; color: inherit; text-align: center; outline-offset: -2px; }
+  td.entry input[readonly] { pointer-events: none; }
+  /* The prediction, once the tricks have taken its place. */
+  .corner { position: absolute; top: 0; right: 0; padding: 3px 4px 4px 6px; font-size: 0.65rem; line-height: 1; color: gray; cursor: pointer; }
+  .corner:empty { display: none; }
 </style>
 </head>
 <body>
@@ -120,7 +128,8 @@
     return rounds;
   }
 
-  // Saved games live in localStorage as [{ id, names, savedAt }], newest first.
+  // Saved games live in localStorage as [{ id, names, savedAt, predictions, tricks }],
+  // newest first.
   const STORAGE_KEY = 'card-scoring-games';
   let currentGame = null;
 
@@ -156,26 +165,197 @@
     showView('home-view');
   }
 
+  // Entries of the open game: currentGame.predictions[round][player] and
+  // currentGame.tricks[round][player] hold the numbers typed in, or null.
+  let rounds = [];               // cards per player, one entry per round
+  let cells = [];                // cells[round][player] = { score, entry, input, corner }
+  let editing = null;            // { cell, round, player, mode, fresh } while an input has focus
+  let correctPrediction = false; // set while a cell is focused through its corner
+
+  const entered = value => value !== null;
+  const sum = numbers => numbers.reduce((total, number) => total + number, 0);
+
+  function predictionsComplete(round) {
+    return currentGame.predictions[round].every(entered);
+  }
+
+  // Tricks taken per player in a round. They add up to the cards dealt, so once
+  // all players but one are entered, the last one's tricks follow from the rest.
+  function tricksTaken(round) {
+    const tricks = currentGame.tricks[round];
+    const open = tricks.flatMap((taken, player) => entered(taken) ? [] : [player]);
+    if (open.length !== 1 || !predictionsComplete(round)) return { tricks, derived: -1 };
+    const all = [...tricks];
+    all[open[0]] = rounds[round] - sum(tricks.filter(entered));
+    return { tricks: all, derived: open[0] };
+  }
+
+  function renderScores() {
+    const totals = currentGame.names.map(() => 0);
+    cells.forEach((row, round) => {
+      const predictions = currentGame.predictions[round];
+      const { tricks, derived } = tricksTaken(round);
+      row.forEach((cell, player) => {
+        const prediction = predictions[player];
+        const taken = tricks[player];
+        // A correct prediction earns 10 on top of the tricks taken.
+        if (entered(taken)) totals[player] += taken === prediction ? taken + 10 : taken;
+        cell.score.textContent = entered(taken) ? totals[player] : '';
+        // The prediction is the main number until the tricks are known, then
+        // it moves to the corner.
+        cell.input.value = taken ?? prediction ?? '';
+        cell.corner.textContent = entered(taken) ? prediction : '';
+        cell.input.readOnly = player === derived;
+        cell.input.tabIndex = player === derived ? -1 : 0;
+      });
+    });
+  }
+
+  function beginEdit(cell, round, player) {
+    if (cell.input.readOnly) return; // tricks that follow from the other players
+    // A round takes predictions until it has them all, and tricks after that.
+    const mode = correctPrediction || !predictionsComplete(round) ? 'predictions' : 'tricks';
+    editing = { cell, round, player, mode, fresh: true };
+    cell.input.value = currentGame[mode][round][player] ?? '';
+    cell.corner.textContent = mode === 'tricks' ? currentGame.predictions[round][player] : '';
+    cell.input.setSelectionRange(0, cell.input.value.length);
+  }
+
+  const typed = input => input.value === '' ? null : Number(input.value);
+
+  // Whether a number typed into the cell being edited can stand.
+  function fits(value) {
+    const { round, player, mode } = editing;
+    const tricks = currentGame.tricks[round];
+    // Tricks are scored against the prediction, so it has to stay once they are in.
+    if (mode === 'predictions') return entered(value) ? value <= rounds[round] : !tricks.some(entered);
+    // All players together take exactly the cards dealt.
+    const others = sum(tricks.filter((taken, other) => other !== player && entered(taken)));
+    return !entered(value) || others + value <= rounds[round];
+  }
+
+  // Flash the cell red.
+  function refuse(cell) {
+    cell.entry.animate([{ backgroundColor: '#f006' }, { backgroundColor: '#f000' }], 600);
+  }
+
+  function endEdit() {
+    if (!editing) return;
+    const { cell, round, player, mode } = editing;
+    const numbers = currentGame[mode][round];
+    const value = typed(cell.input);
+    if (!fits(value)) {
+      refuse(cell); // and fall back to what was there
+    } else if (value !== numbers[player]) {
+      numbers[player] = value;
+      try { saveCurrentGame(); } catch { /* the Save game button reports storage problems */ }
+    }
+    editing = null;
+    renderScores();
+  }
+
+  // Enter moves on to the next player still missing a number, going round the table.
+  function focusNextOpen(round, player, mode) {
+    const numbers = currentGame[mode][round];
+    for (let step = 1; step < numbers.length; step++) {
+      const next = (player + step) % numbers.length;
+      const { input } = cells[round][next];
+      if (!entered(numbers[next]) && !input.readOnly) {
+        input.focus();
+        return;
+      }
+    }
+  }
+
+  function createCell(round, player) {
+    const score = document.createElement('td');
+    score.className = 'score';
+    const entry = document.createElement('td');
+    entry.className = 'entry';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.enterKeyHint = 'next';
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', `${currentGame.names[player]}, round ${round + 1}`);
+    const corner = document.createElement('span');
+    corner.className = 'corner';
+    entry.append(input, corner);
+    const cell = { score, entry, input, corner };
+
+    input.addEventListener('focus', () => beginEdit(cell, round, player));
+    input.addEventListener('blur', endEdit);
+    input.addEventListener('click', () => input.setSelectionRange(0, input.value.length));
+    // Digits only, two at most. The old number shows selected, but a click can
+    // drop that selection, so the first key always acts on the whole number.
+    input.addEventListener('beforeinput', event => {
+      if (/\D/.test(event.data ?? '')) event.preventDefault();
+    });
+    input.addEventListener('input', event => {
+      const text = editing?.fresh && event.data ? event.data : input.value;
+      input.value = text.replace(/\D/g, '').slice(0, 2);
+      if (editing) editing.fresh = false;
+    });
+    input.addEventListener('keydown', event => {
+      if (!editing) return;
+      if (editing.fresh && (event.key === 'Backspace' || event.key === 'Delete')) {
+        event.preventDefault();
+        input.value = '';
+        editing.fresh = false;
+        return;
+      }
+      if (event.key !== 'Enter') return;
+      if (!fits(typed(input))) { // stay here, so the number can be retyped
+        refuse(cell);
+        input.setSelectionRange(0, input.value.length);
+        editing.fresh = true;
+        return;
+      }
+      const { mode } = editing;
+      input.blur(); // stores the number
+      focusNextOpen(round, player, mode);
+    });
+
+    // Pressing the small prediction in the corner reopens it for correction.
+    corner.addEventListener('mousedown', event => {
+      event.preventDefault(); // the focus is moved below, not by the browser
+      editing?.cell.input.blur(); // store whatever is being typed
+      input.readOnly = false;
+      correctPrediction = true;
+      input.focus();
+      correctPrediction = false;
+    });
+    return cell;
+  }
+
   function openGame(game) {
     currentGame = game;
     const { names } = game;
+    rounds = cardsPerRound(names.length);
+    // Games saved before scores were recorded have no entries yet.
+    const blank = () => rounds.map(() => names.map(() => null));
+    game.predictions ??= blank();
+    game.tricks ??= blank();
+
     const headers = names.map(name => {
       const th = document.createElement('th');
       th.scope = 'col';
+      th.colSpan = 2; // score, then prediction
       th.textContent = name;
       return th;
     });
     // The left column is unnamed; it holds the cards per player for each round.
     $('score-header').replaceChildren(document.createElement('td'), ...headers);
-    $('score-body').replaceChildren(...cardsPerRound(names.length).map((cards, round) => {
+    cells = rounds.map((cards, round) => names.map((name, player) => createCell(round, player)));
+    $('score-body').replaceChildren(...rounds.map((cards, round) => {
       const tr = document.createElement('tr');
       const th = document.createElement('th');
       th.scope = 'row';
       th.textContent = `${cards} ${ROUND_LETTERS[round % ROUND_LETTERS.length]}`;
-      tr.append(th);
-      for (let i = 0; i < names.length; i++) tr.append(document.createElement('td'));
+      tr.append(th, ...cells[round].flatMap(cell => [cell.score, cell.entry]));
       return tr;
     }));
+    renderScores();
     showView('game-view');
   }
 
@@ -190,6 +370,7 @@
   $('cancel').addEventListener('click', showHome);
 
   $('save-game').addEventListener('click', () => {
+    editing?.cell.input.blur(); // store a number still being typed
     try {
       saveCurrentGame();
     } catch {
