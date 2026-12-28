@@ -18,6 +18,8 @@
   th, td { border: 1px solid #8888; padding: 0.5rem 0.75rem; text-align: center; }
   thead th { font-weight: bold; }
   tbody th { font-weight: normal; }
+  /* Shrink the left column to its content. */
+  tr > :first-child { width: 1%; white-space: nowrap; padding-inline: 0.4rem; }
 </style>
 </head>
 <body>
@@ -52,6 +54,7 @@
 <script>
   const DEFAULT_PLAYERS = 2;
   const DECK_SIZE = 52;
+  const ROUND_LETTERS = ['T', 'H', 'K', 'P', 'S']; // cycled through round by round
   const $ = id => document.getElementById(id);
   const playersEl = $('players');
 
@@ -119,11 +122,11 @@
     });
     // The left column is unnamed; it holds the cards per player for each round.
     $('score-header').replaceChildren(document.createElement('td'), ...headers);
-    $('score-body').replaceChildren(...cardsPerRound(names.length).map(cards => {
+    $('score-body').replaceChildren(...cardsPerRound(names.length).map((cards, round) => {
       const tr = document.createElement('tr');
       const th = document.createElement('th');
       th.scope = 'row';
-      th.textContent = cards;
+      th.textContent = `${cards} ${ROUND_LETTERS[round % ROUND_LETTERS.length]}`;
       tr.append(th);
       for (let i = 0; i < names.length; i++) tr.append(document.createElement('td'));
       return tr;
