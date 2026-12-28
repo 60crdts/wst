@@ -17,6 +17,8 @@
   #game-list li { display: flex; gap: 0.5rem; }
   #game-list .open { flex: 1; min-width: 0; text-align: left; }
   #game-list small { display: block; opacity: 0.7; }
+  #game-list .download { display: flex; align-items: center; padding-inline: 0.5rem; }
+  #game-list .download svg { width: 1.25rem; height: 1.25rem; }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; }
   th, td { border: 1px solid #8888; padding: 0.5rem 0.75rem; text-align: center; }
@@ -309,6 +311,22 @@
     localStorage.setItem(STORAGE_KEY, JSON.stringify([currentGame, ...others]));
   }
 
+  // Hand a game to the browser as a file to keep: the names, and for every
+  // round the predictions and the tricks taken, as they are stored.
+  function downloadGame(game) {
+    const file = { app: 'card-game-scoring', version: 1, game };
+    const day = new Date(game.savedAt);
+    const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+    const players = game.names.join('-').replace(/[^\p{L}\p{N}-]+/gu, '_').slice(0, 60);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+    link.download = `card-game-${date}-${players}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000); // the browser has it by then
+  }
+
   function showHome() {
     const games = loadGames();
     $('game-list').replaceChildren(...games.map(game => {
@@ -328,8 +346,14 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify(loadGames().filter(other => other.id !== game.id)));
         showHome();
       });
+      const download = document.createElement('button');
+      download.type = 'button';
+      download.className = 'download';
+      download.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>';
+      download.setAttribute('aria-label', `Download game of ${game.names.join(', ')}`);
+      download.addEventListener('click', () => downloadGame(game));
       const li = document.createElement('li');
-      li.append(button, remove);
+      li.append(button, download, remove);
       return li;
     }));
     $('saved-games').hidden = games.length === 0;
