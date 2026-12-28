@@ -186,6 +186,7 @@
       return li;
     }));
     $('saved-games').hidden = games.length === 0;
+    history.replaceState(null, '', location.pathname + location.search);
     showView('home-view');
   }
 
@@ -461,6 +462,8 @@
     allRows = false;
     showHint('');
     renderScores();
+    // The address names the open game, so that a reload comes back to it.
+    history.replaceState(null, '', `#${game.id}`);
     showView('game-view');
     fitNames();
   }
@@ -493,11 +496,13 @@
     event.preventDefault();
     const names = [...playersEl.querySelectorAll('input')].map(input => input.value.trim() || input.placeholder);
     openGame({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, names });
+    try { saveCurrentGame(); } catch { /* the Save game button reports storage problems */ }
   });
 
   window.addEventListener('resize', fitNames);
 
-  showHome();
+  const reopened = loadGames().find(game => game.id === location.hash.slice(1));
+  if (reopened) openGame(reopened); else showHome();
 </script>
 </body>
 </html>
