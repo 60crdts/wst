@@ -14,7 +14,8 @@
   .player input { flex: 1; min-width: 0; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
   #game-list { list-style: none; padding: 0; display: grid; gap: 0.5rem; max-width: 24rem; }
-  #game-list button { width: 100%; text-align: left; }
+  #game-list li { display: flex; gap: 0.5rem; }
+  #game-list .open { flex: 1; min-width: 0; text-align: left; }
   #game-list small { display: block; opacity: 0.7; }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; }
@@ -153,12 +154,22 @@
     $('game-list').replaceChildren(...games.map(game => {
       const button = document.createElement('button');
       button.type = 'button';
+      button.className = 'open';
       const when = document.createElement('small');
       when.textContent = new Date(game.savedAt).toLocaleString();
       button.append(game.names.join(', '), when);
       button.addEventListener('click', () => openGame(game));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '✕';
+      remove.setAttribute('aria-label', `Delete game of ${game.names.join(', ')}`);
+      remove.addEventListener('click', () => {
+        if (!confirm(`Delete the game of ${game.names.join(', ')}?`)) return;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(loadGames().filter(other => other.id !== game.id)));
+        showHome();
+      });
       const li = document.createElement('li');
-      li.append(button);
+      li.append(button, remove);
       return li;
     }));
     $('saved-games').hidden = games.length === 0;
