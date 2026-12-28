@@ -32,6 +32,8 @@
   /* The prediction, once the tricks have taken its place. */
   .corner { position: absolute; top: 0; right: 0; padding: 3px 4px 4px 6px; font-size: 0.65rem; line-height: 1; color: gray; cursor: pointer; }
   .corner:empty { display: none; }
+  /* Floats at the top of the screen, clear of an on-screen keyboard. */
+  #hint { position: fixed; top: 0.5rem; left: 50%; transform: translateX(-50%); z-index: 1; width: max-content; max-width: calc(100% - 2rem); margin: 0; padding: 0.5rem 1rem; border-radius: 0.5rem; background: #b00020; color: #fff; text-align: center; }
   .rows-toggle { display: block; width: 100%; padding: 0.25rem; border: 0; background: none; color: inherit; }
   .rows-toggle svg { display: block; width: 1.5rem; height: 1.5rem; margin: 0 auto; }
 </style>
@@ -67,6 +69,7 @@
       <tbody id="score-body"></tbody>
     </table>
   </div>
+  <p id="hint" role="status" hidden></p>
   <button type="button" class="rows-toggle" id="show-rows" aria-label="Show all rounds" hidden>
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
   </button>
@@ -263,20 +266,37 @@
 
   const typed = input => input.value === '' ? null : Number(input.value);
 
-  // Whether a number typed into the cell being edited can stand.
-  function fits(value) {
+  // What is wrong with a number typed into the cell being edited: null if it
+  // can stand, otherwise the hint to show, which may be empty.
+  function objection(value) {
     const { round, player, mode } = editing;
+    const cards = rounds[round];
     const tricks = currentGame.tricks[round];
+    if (mode === 'tricks') {
+      // All players together take exactly the cards dealt.
+      const others = sum(tricks.filter((taken, other) => other !== player && entered(taken)));
+      return !entered(value) || others + value <= cards ? null : '';
+    }
     // Tricks are scored against the prediction, so it has to stay once they are in.
-    if (mode === 'predictions') return entered(value) ? value <= rounds[round] : !tricks.some(entered);
-    // All players together take exactly the cards dealt.
-    const others = sum(tricks.filter((taken, other) => other !== player && entered(taken)));
-    return !entered(value) || others + value <= rounds[round];
+    if (!entered(value)) return tricks.some(entered) ? '' : null;
+    if (value > cards) return '';
+    // The last prediction must not make the predictions add up to the tricks available.
+    const others = currentGame.predictions[round].filter((prediction, other) => other !== player);
+    if (others.every(entered) && sum(others) + value === cards) {
+      return `${currentGame.names[player]} can't choose ${value}`;
+    }
+    return null;
   }
 
-  // Flash the cell red.
-  function refuse(cell) {
+  // Flash the cell red and show the hint.
+  function refuse(cell, hint) {
     cell.entry.animate([{ backgroundColor: '#f006' }, { backgroundColor: '#f000' }], 600);
+    showHint(hint);
+  }
+
+  function showHint(hint) {
+    $('hint').textContent = hint;
+    $('hint').hidden = !hint;
   }
 
   function endEdit() {
@@ -284,9 +304,11 @@
     const { cell, round, player, mode } = editing;
     const numbers = currentGame[mode][round];
     const value = typed(cell.input);
-    if (!fits(value)) {
-      refuse(cell); // and fall back to what was there
+    const hint = objection(value);
+    if (hint !== null) {
+      refuse(cell, hint); // and fall back to what was there
     } else if (value !== numbers[player]) {
+      showHint('');
       numbers[player] = value;
       try { saveCurrentGame(); } catch { /* the Save game button reports storage problems */ }
     }
@@ -337,6 +359,7 @@
       const text = editing?.fresh && event.data ? event.data : input.value;
       input.value = text.replace(/\D/g, '').slice(0, 2);
       if (editing) editing.fresh = false;
+      showHint('');
     });
     input.addEventListener('keydown', event => {
       if (!editing) return;
@@ -347,8 +370,9 @@
         return;
       }
       if (event.key !== 'Enter') return;
-      if (!fits(typed(input))) { // stay here, so the number can be retyped
-        refuse(cell);
+      const hint = objection(typed(input));
+      if (hint !== null) { // stay here, so the number can be retyped
+        refuse(cell, hint);
         input.setSelectionRange(0, input.value.length);
         editing.fresh = true;
         return;
@@ -431,6 +455,7 @@
     });
     $('score-body').replaceChildren(...rows);
     allRows = false;
+    showHint('');
     renderScores();
     showView('game-view');
     fitNames();
