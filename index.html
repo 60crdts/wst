@@ -499,6 +499,19 @@
     for (const td of [score, entry]) {
       td.addEventListener('pointerdown', event => startPress(event, cell, round, player));
     }
+    // Store the number and move on to the next player, as Enter does.
+    const submit = () => {
+      const hint = objection(typed(input));
+      if (hint !== null) { // stay here, so the number can be retyped
+        refuse(cell, hint);
+        input.setSelectionRange(0, input.value.length);
+        editing.fresh = true;
+        return;
+      }
+      const { mode } = editing;
+      input.blur(); // stores the number
+      focusNextOpen(round, player, mode);
+    };
     input.addEventListener('focus', () => beginEdit(cell, round, player));
     input.addEventListener('blur', endEdit);
     input.addEventListener('click', () => input.setSelectionRange(0, input.value.length));
@@ -510,8 +523,15 @@
     input.addEventListener('input', event => {
       const text = editing?.fresh && event.data ? event.data : input.value;
       input.value = text.replace(/\D/g, '').slice(0, 2);
-      if (editing) editing.fresh = false;
+      if (!editing) return;
+      editing.fresh = false;
       showHint('');
+      // Some number pads have no Enter key, so a number that cannot grow any
+      // further is taken as finished: two digits, or one that a second digit
+      // would push past the cards dealt, or past the tricks still to be had.
+      const taken = editing.mode === 'tricks' ? sum(currentGame.tricks[round].filter((n, other) => other !== player && entered(n))) : 0;
+      const limit = rounds[round] - taken;
+      if (event.data && (input.value.length === 2 || input.value === '0' || input.value * 10 > limit)) submit();
     });
     input.addEventListener('keydown', event => {
       if (!editing) return;
@@ -521,17 +541,9 @@
         editing.fresh = false;
         return;
       }
-      if (event.key !== 'Enter') return;
-      const hint = objection(typed(input));
-      if (hint !== null) { // stay here, so the number can be retyped
-        refuse(cell, hint);
-        input.setSelectionRange(0, input.value.length);
-        editing.fresh = true;
-        return;
-      }
-      const { mode } = editing;
-      input.blur(); // stores the number
-      focusNextOpen(round, player, mode);
+      // Enter right after a number that finished by itself is a habit, not a
+      // wish to skip the next player: it only counts once something is typed.
+      if (event.key === 'Enter' && !editing.fresh) submit();
     });
     return cell;
   }
