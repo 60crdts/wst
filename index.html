@@ -17,6 +17,7 @@
   table { border-collapse: collapse; width: 100%; }
   th, td { border: 1px solid #8888; padding: 0.5rem 0.75rem; text-align: center; }
   thead th { font-weight: bold; }
+  tbody th { font-weight: normal; }
 </style>
 </head>
 <body>
@@ -50,6 +51,7 @@
 
 <script>
   const DEFAULT_PLAYERS = 2;
+  const DECK_SIZE = 52;
   const $ = id => document.getElementById(id);
   const playersEl = $('players');
 
@@ -68,6 +70,8 @@
       remove.setAttribute('aria-label', `Remove player ${i + 1}`);
       remove.disabled = rows.length === 1;
     });
+    // Every player needs at least one card.
+    $('add-player').disabled = rows.length >= DECK_SIZE;
   }
 
   function addPlayer() {
@@ -95,6 +99,17 @@
     return input;
   }
 
+  // Cards dealt to each player per round: from m = floor(52 / n) down to 1,
+  // n rounds of 1 in total, then back up to m. That is 2 * (m - 1) + n rounds.
+  function cardsPerRound(n) {
+    const m = Math.floor(DECK_SIZE / n);
+    const rounds = [];
+    for (let c = m; c > 1; c--) rounds.push(c);
+    for (let i = 0; i < n; i++) rounds.push(1);
+    for (let c = 2; c <= m; c++) rounds.push(c);
+    return rounds;
+  }
+
   function startGame(names) {
     const headers = names.map(name => {
       const th = document.createElement('th');
@@ -102,9 +117,17 @@
       th.textContent = name;
       return th;
     });
-    // The left column is intentionally unnamed.
+    // The left column is unnamed; it holds the cards per player for each round.
     $('score-header').replaceChildren(document.createElement('td'), ...headers);
-    $('score-body').replaceChildren();
+    $('score-body').replaceChildren(...cardsPerRound(names.length).map(cards => {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th');
+      th.scope = 'row';
+      th.textContent = cards;
+      tr.append(th);
+      for (let i = 0; i < names.length; i++) tr.append(document.createElement('td'));
+      return tr;
+    }));
     showView('game-view');
   }
 
