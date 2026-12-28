@@ -200,15 +200,17 @@
     return currentGame.predictions[round].every(entered);
   }
 
-  // Tricks taken per player in a round. They add up to the cards dealt, so once
-  // all players but one are entered, the last one's tricks follow from the rest.
+  // Tricks taken per player in a round. They add up to the cards dealt, so the
+  // rest follows once all players but one are entered (the last one took what
+  // is left) or the entered tricks use up the cards (the others took none).
   function tricksTaken(round) {
     const tricks = currentGame.tricks[round];
     const open = tricks.flatMap((taken, player) => entered(taken) ? [] : [player]);
-    if (open.length !== 1 || !predictionsComplete(round)) return { tricks, derived: -1 };
+    const left = rounds[round] - sum(tricks.filter(entered));
+    if (!predictionsComplete(round) || (open.length !== 1 && left > 0)) return { tricks, derived: [] };
     const all = [...tricks];
-    all[open[0]] = rounds[round] - sum(tricks.filter(entered));
-    return { tricks: all, derived: open[0] };
+    for (const player of open) all[player] = left;
+    return { tricks: all, derived: open };
   }
 
   function renderScores() {
@@ -226,8 +228,8 @@
         // it moves to the corner.
         cell.input.value = taken ?? prediction ?? '';
         cell.corner.textContent = entered(taken) ? prediction : '';
-        cell.input.readOnly = player === derived;
-        cell.input.tabIndex = player === derived ? -1 : 0;
+        cell.input.readOnly = derived.includes(player);
+        cell.input.tabIndex = cell.input.readOnly ? -1 : 0;
       });
     });
     showRows();
