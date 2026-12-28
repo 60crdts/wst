@@ -83,9 +83,6 @@
 
     const input = document.createElement('input');
     input.type = 'text';
-    input.required = true;
-    input.pattern = '.*\\S.*'; // reject whitespace-only names
-    input.title = 'Enter a name';
     input.autocomplete = 'off';
 
     const remove = document.createElement('button');
@@ -146,7 +143,7 @@
 
   $('setup-form').addEventListener('submit', event => {
     event.preventDefault();
-    startGame([...playersEl.querySelectorAll('input')].map(input => input.value.trim()));
+    startGame([...playersEl.querySelectorAll('input')].map(input => input.value.trim() || input.placeholder));
   });
 </script>
 </body>
