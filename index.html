@@ -294,6 +294,8 @@
     entry.append(input, corner);
     const cell = { score, entry, input, corner };
 
+    // A click on the score opens the entry next to it.
+    score.addEventListener('click', () => { if (!input.readOnly) input.focus(); });
     input.addEventListener('focus', () => beginEdit(cell, round, player));
     input.addEventListener('blur', endEdit);
     input.addEventListener('click', () => input.setSelectionRange(0, input.value.length));
