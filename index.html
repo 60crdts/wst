@@ -40,6 +40,8 @@
   /* The prediction, once the tricks have taken its place. */
   .corner { position: absolute; top: 0; right: 0; padding: 3px 4px 4px 6px; font-size: 0.65rem; line-height: 1; color: gray; pointer-events: none; }
   .corner:empty { display: none; }
+  /* A prediction that came true, if those are circled instead of shown twice. */
+  td.entry.correct::after { content: ''; position: absolute; top: 50%; left: 50%; width: 1.5rem; height: 1.5rem; box-sizing: border-box; translate: -50% -50%; border: 1.5px solid gray; border-radius: 50%; pointer-events: none; }
   /* While predictions are being changed, the small number is the tricks taken, bottom left. */
   .changing-predictions .corner { top: auto; right: auto; bottom: 0; left: 0; padding: 4px 6px 3px 4px; }
   /* Floats at the top of the screen, clear of an on-screen keyboard. */
@@ -69,7 +71,7 @@
   }
   .chart p { margin: 0; color: var(--ink-2); }
   .toolbar.end { justify-content: flex-end; }
-  .setting { display: flex; align-items: center; gap: 0.75rem; max-width: 24rem; }
+  .setting { display: flex; align-items: center; gap: 0.75rem; max-width: 24rem; margin-bottom: 1rem; }
   .setting input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
   .setting small { display: block; opacity: 0.7; }
   /* Drawn, so that every suit is exactly as high as the digits next to it. */
@@ -120,6 +122,10 @@
   <label class="setting">
     <input type="checkbox" id="french-suits">
     <span>Show French suits<small id="suits-example"></small></span>
+  </label>
+  <label class="setting">
+    <input type="checkbox" id="circle-correct">
+    <span>Circle correct predictions<small>A gray circle around the number instead of showing it twice</small></span>
   </label>
 </main>
 
@@ -195,7 +201,7 @@
   };
   const RED_SUITS = ['H', 'K'];
 
-  // Settings live in localStorage as { frenchSuits }.
+  // Settings live in localStorage as { frenchSuits, circleCorrect }.
   const SETTINGS_KEY = 'card-scoring-settings';
   let settings = {};
   try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { /* the defaults */ }
@@ -390,7 +396,10 @@
         // it moves to the corner. The pencil turns the two around.
         const [main, small] = changingPredictions ? [prediction, taken] : [taken ?? prediction, prediction];
         cell.input.value = main ?? '';
-        setCorner(cell, entered(taken) ? small : '', fly);
+        // A prediction that came true can be circled instead of shown twice.
+        const circled = !!settings.circleCorrect && entered(taken) && taken === prediction;
+        cell.entry.classList.toggle('correct', circled);
+        setCorner(cell, entered(taken) && !circled ? small : '', fly);
         // Tricks that follow from the other players cannot be entered.
         cell.locked = !changingPredictions && derived.includes(player);
         // A cell that takes tricks answers to taps and holds (see startPress),
@@ -434,8 +443,11 @@
     const mode = changingPredictions || !predictionsComplete(round) ? 'predictions' : 'tricks';
     editing = { cell, round, player, mode, fresh: true };
     cell.input.value = currentGame[mode][round][player] ?? '';
-    // With the pencil on, the corner already shows the tricks and keeps them.
-    if (!changingPredictions) setCorner(cell, mode === 'tricks' ? currentGame.predictions[round][player] : '', true);
+    // The circle of a correct prediction gives way to the two numbers. With the
+    // pencil on, the corner shows the tricks; otherwise the prediction moves there.
+    cell.entry.classList.remove('correct');
+    if (changingPredictions) setCorner(cell, currentGame.tricks[round][player] ?? '');
+    else setCorner(cell, mode === 'tricks' ? currentGame.predictions[round][player] : '', true);
     cell.input.setSelectionRange(0, cell.input.value.length);
   }
 
@@ -913,15 +925,18 @@
   document.addEventListener('pointermove', movePress);
   document.addEventListener('contextmenu', event => { if (press) event.preventDefault(); });
 
+  const SETTING_BOXES = { 'french-suits': 'frenchSuits', 'circle-correct': 'circleCorrect' };
   $('show-settings').addEventListener('click', () => {
-    $('french-suits').checked = !!settings.frenchSuits;
+    for (const [id, name] of Object.entries(SETTING_BOXES)) $(id).checked = !!settings[name];
     showView('settings-view');
   });
   $('settings-back').addEventListener('click', showHome);
-  $('french-suits').addEventListener('change', event => {
-    settings.frenchSuits = event.target.checked;
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* it holds until the page is closed */ }
-  });
+  for (const [id, name] of Object.entries(SETTING_BOXES)) {
+    $(id).addEventListener('change', event => {
+      settings[name] = event.target.checked;
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* it holds until the page is closed */ }
+    });
+  }
 
   $('change-predictions').addEventListener('click', () => {
     editing?.cell.input.blur(); // store a number still being typed
