@@ -78,6 +78,7 @@
   .chart-modes button[aria-pressed="true"] { background: CanvasText; color: Canvas; }
   .tip small { font-size: inherit; font-variant-numeric: tabular-nums; }
   .toolbar.end { justify-content: flex-end; gap: 0.5rem; }
+  #balance-setting { margin: 1rem 0 0; }
   .setting { display: flex; align-items: center; gap: 0.75rem; max-width: 24rem; margin-bottom: 1rem; }
   .setting input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
   .setting small { display: block; opacity: 0.7; }
@@ -145,6 +146,10 @@
   <form id="setup-form">
     <div id="players"></div>
     <button type="button" id="add-player">Add player</button>
+    <label class="setting" id="balance-setting">
+      <input type="checkbox" id="balance-s">
+      <span>Balance the S rounds<small>Reorder the rounds so that every player is first in an S round equally often</small></span>
+    </label>
     <div class="actions">
       <button type="submit">Start game</button>
       <button type="button" id="cancel">Cancel</button>
@@ -216,14 +221,14 @@
   };
   const RED_SUITS = ['H', 'K'];
 
-  // Settings live in localStorage as { frenchSuits, circleCorrect, chartRelative }.
+  // Settings live in localStorage as { frenchSuits, circleCorrect, chartRelative, balanceS }.
   const SETTINGS_KEY = 'card-scoring-settings';
   let settings = {};
   try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { /* the defaults */ }
 
   // What a round is marked with: its letter, or the suit if those are wanted.
   function roundMark(round) {
-    const letter = ROUND_LETTERS[round % ROUND_LETTERS.length];
+    const letter = currentGame.letters?.[round] ?? ROUND_LETTERS[round % ROUND_LETTERS.length];
     if (settings.frenchSuits && SUITS[letter]) return suitMark(letter);
     const mark = document.createElement('span');
     mark.textContent = letter;
@@ -331,6 +336,38 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 60000); // the browser has it by then
   }
 
+  // The letters of the rounds of a game for n players, rearranged so that the
+  // players are first in S rounds equally often. Being first goes round the
+  // table: player 1 in the first round, player 2 in the second, and so on.
+  // Every letter keeps about its share of the rounds, and no two rounds in a
+  // row have the same one. A game that has these stores them as game.letters.
+  function balancedLetters(n) {
+    const count = cardsPerRound(n).length;
+    const others = ROUND_LETTERS.filter(letter => letter !== 'S');
+    // As many S rounds as usual, or the number nearest to that which gives
+    // every player the same count, if that is not too far off. Otherwise the
+    // players can only be kept within one S round of each other.
+    const share = count / ROUND_LETTERS.length;
+    const even = Math.max(1, Math.round(share / n)) * n;
+    const wanted = Math.abs(even - share) <= share / 3 ? even : Math.floor(share);
+    // Spread them over the game: each goes to the round nearest to its place
+    // whose first player has had the fewest so far, and not next to another.
+    const isS = Array(count).fill(false);
+    const firsts = Array(n).fill(0);
+    for (let i = 0; i < wanted; i++) {
+      const place = (i + 0.5) * count / wanted - 0.5;
+      const fewest = Math.min(...firsts);
+      const free = round => !isS[round] && !isS[round - 1] && !isS[round + 1] && firsts[round % n] === fewest;
+      const round = [...isS.keys()].filter(free).sort((a, b) => Math.abs(a - place) - Math.abs(b - place))[0];
+      if (round === undefined) break;
+      isS[round] = true;
+      firsts[round % n]++;
+    }
+    // The other letters take the rounds in between, in their usual order.
+    let next = 0;
+    return isS.map(s => s ? 'S' : others[next++ % others.length]);
+  }
+
   // The game in the text of a downloaded file, checked and reduced to what the
   // app stores, or null if the text holds no game.
   function gameFrom(text) {
@@ -349,7 +386,11 @@
       Array.isArray(row) && row.length === names.length &&
       row.every(number => number === null || (Number.isInteger(number) && number >= 0 && number <= cards[round])));
     if (!sound(game.predictions) || !sound(game.tricks)) return null;
+    // A game with its rounds rearranged brings the letter of every round.
+    const { letters } = game;
+    if (letters !== undefined && !(Array.isArray(letters) && letters.length === cards.length && letters.every(letter => ROUND_LETTERS.includes(letter)))) return null;
     return {
+      ...(letters && { letters }),
       id: typeof game.id === 'string' && game.id ? game.id : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       names,
       savedAt: Number.isFinite(game.savedAt) ? game.savedAt : Date.now(),
@@ -1012,6 +1053,7 @@
   $('new-game').addEventListener('click', () => {
     playersEl.replaceChildren();
     for (let i = 0; i < DEFAULT_PLAYERS; i++) addPlayer();
+    $('balance-s').checked = !!settings.balanceS;
     showView('setup-view');
     playersEl.querySelector('input').focus();
   });
@@ -1077,7 +1119,11 @@
   $('setup-form').addEventListener('submit', event => {
     event.preventDefault();
     const names = [...playersEl.querySelectorAll('input')].map(input => input.value.trim() || input.placeholder);
-    openGame({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, names });
+    const game = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, names };
+    settings.balanceS = $('balance-s').checked;
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* it holds until the page is closed */ }
+    if (settings.balanceS) game.letters = balancedLetters(names.length);
+    openGame(game);
     try { saveCurrentGame(); } catch { /* leaving the game reports storage problems */ }
   });
 
